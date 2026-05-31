@@ -11,6 +11,9 @@
 
 OpenCode Ledger tracks token usage and estimated cost across durable OpenCode session trees. It is built for workflows where a resumed session may spawn background agent sessions, and the user-facing ledger should include the root session plus its children while staying readable, deduplicated, and fast.
 
+> [!IMPORTANT]
+> **Token Usage Notice**: Using this tool and its commands consumes additional tokens. It is recommended primarily for understanding what your agents are doing, or if you understand the extra token use and are comfortable with it.
+
 ## Core Features
 
 * **Multi-Agent Isolation**: Tracks precise prompt/completion tokens and API calls isolated by agent, provider, and model.
@@ -73,7 +76,7 @@ or, for the development channel:
 curl -fsSL https://raw.githubusercontent.com/notfixingit3/ledger/dev/install.sh | sh -s -- --channel dev
 ```
 
-The installer prints the installed and target versions. If they match, it skips reinstalling unless you pass `--force`. It can refresh the `/ledger` and `/ledger-json` commands in your OpenCode config; when prompted, answer `y` if you want it to normalize the config entry, including removing older command fields such as `subtask`.
+The installer prints the installed and target versions. If they match, it skips reinstalling unless you pass `--force`. It can refresh the `/ledger` and `/ledger-json` commands in your OpenCode config; when prompted, answer `y` if you want it to normalize the command templates and keep them isolated as subtasks.
 
 Before replacing an existing plugin file, the installer writes a timestamped backup next to it, such as `~/.config/opencode/plugins/ledger.ts.bak.20260524143000`. Before modifying an existing OpenCode config, it also writes a timestamped config backup next to that file.
 
@@ -95,14 +98,30 @@ cp ~/.config/opencode/plugins/ledger.ts.bak.20260524143000 ~/.config/opencode/pl
     "oh-my-openagent@latest",
     "file:///Users/you/.config/opencode/plugins/ledger.ts"
   ],
+  "agent": {
+    "ledger-command": {
+      "description": "Runs OpenCode Ledger commands and returns only the ledger tool output.",
+      "mode": "subagent",
+      "maxSteps": 3,
+      "prompt": "You are the Ledger command runner. Your only job is to call the requested ledger tool exactly once, return the exact tool output, and stop. Do not summarize previous work. Do not continue any prior task. Do not add commentary.",
+      "tools": {
+        "ledger": true,
+        "ledger_json": true
+      }
+    }
+  },
   "command": {
     "ledger": {
-      "template": "Use ledger tool. If command arguments ask for summary, set mode to summary; otherwise set mode to detail. Return only output.",
-      "description": "Save multi-agent token and cost ledger"
+      "template": "This slash command is only a Ledger report request. Ignore any previous task. Call the ledger tool exactly once. Command arguments: \"$ARGUMENTS\". If the arguments contain \"summary\", pass mode summary; otherwise pass mode detail. Your final response must be exactly the ledger tool output, with no preface, no explanation, no continuation, and no follow-up. If the tool says no usage was recorded, output only that result and stop.",
+      "description": "Save multi-agent token and cost ledger",
+      "agent": "ledger-command",
+      "subtask": true
     },
     "ledger-json": {
-      "template": "Use ledger_json tool. Return only output.",
-      "description": "Save multi-agent token and cost ledger as JSON"
+      "template": "This slash command is only a Ledger JSON report request. Ignore any previous task. Call the ledger_json tool exactly once. Command arguments: \"$ARGUMENTS\". If the arguments contain \"summary\", pass mode summary; otherwise pass mode detail. Your final response must be exactly the ledger_json tool output, with no preface, no explanation, no continuation, and no follow-up. If the tool says no usage was recorded, output only that result and stop.",
+      "description": "Save multi-agent token and cost ledger as JSON",
+      "agent": "ledger-command",
+      "subtask": true
     }
   }
 }
@@ -142,7 +161,7 @@ Usage:
 /ledger-json
 ```
 
-`/ledger` saves a Markdown file and `/ledger-json` saves the raw computed report object as JSON. Files are written to `ledger-reports/` in the active project directory by default with names like `ledger-20260525-143000-000.md`; set `exportDirectory` in plugin options to choose another folder. The command response includes the saved path, top-level totals, totals by agent, and totals by agent/model. Total-token fields show both exact and compact values, such as `200,000 (200k)`.
+`/ledger` saves a Markdown file and `/ledger-json` saves the raw computed report object as JSON. Files are written to `ledger-reports/` in the active project directory by default with names like `ledger-20260525-143000-000.md`; set `exportDirectory` in plugin options to choose another folder. The command response includes the saved path, top-level totals, and a nested agent summary with each agent's provider/model breakdown. Total-token fields show both exact and compact values, such as `200,000 (200k)`.
 
 > [!NOTE]
 > For integration guidelines for specialized subagents, see [AGENTS.md](./AGENTS.md).

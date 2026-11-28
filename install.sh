@@ -1,9 +1,10 @@
 #!/bin/bash
 set -e
 
-VERSION="0.0.7"
-DEST_DIR="$HOME/.config/opencode/plugins"
-DEST_FILE="$DEST_DIR/ledger.ts"
+VERSION="0.1.0"
+PLUGINS_DIR="$HOME/.config/opencode/plugins"
+DEST_DIR="$PLUGINS_DIR/opencode-ledger"
+LEGACY_DEST_FILE="$PLUGINS_DIR/ledger.ts"
 REPO="notfixingit3/ledger"
 CHANNEL="${LEDGER_CHANNEL:-stable}"
 YES=0
@@ -14,15 +15,15 @@ UNINSTALL=0
 
 usage() {
   cat <<'EOF'
-OpenCode Ledger installer/upgrader
+OpenCode Ledger (2.x) installer/upgrader
 
 Usage:
   install.sh [options]
 
 Options:
   -y, --yes              Update OpenCode config without prompting
-      --no-config        Only install/update the plugin file
-      --channel VALUE    Install from stable, main, dev, or a tag such as v0.0.6
+      --no-config        Only install/update the plugin files
+      --channel VALUE    Install from stable, main, dev, or a tag such as v0.1.0
       --dry-run          Show planned changes without writing files
       --force            Reinstall even when the installed version matches the target
       --uninstall        Remove Ledger config entries; leaves plugin files and backups in place
@@ -81,9 +82,7 @@ case "$CHANNEL" in
 esac
 
 RAW_BASE="https://raw.githubusercontent.com/$REPO/$REF"
-RAW_URL="$RAW_BASE/index.ts"
-PACKAGE_URL="$RAW_BASE/package.json"
-
+FILES=("package.json" "core.ts" "index.ts" "tui.ts")
 timestamp="$(date +%Y%m%d%H%M%S)"
 
 fetch_to_file() {
@@ -114,33 +113,32 @@ fetch_text() {
 }
 
 detect_installed_version() {
-  if [ ! -f "$DEST_FILE" ]; then
-    echo "not installed"
+  if [ -f "$DEST_DIR/core.ts" ]; then
+    version="$(sed -n 's/.*LEDGER_VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$DEST_DIR/core.ts" | head -1)"
+    echo "${version:-unknown}"
     return
   fi
 
-  version="$(sed -n 's/.*LEDGER_VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$DEST_FILE" | head -1)"
-  if [ -n "$version" ]; then
-    echo "$version"
-  else
-    echo "unknown"
+  if [ -f "$LEGACY_DEST_FILE" ]; then
+    version="$(sed -n 's/.*LEDGER_VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$LEGACY_DEST_FILE" | head -1)"
+    echo "${version:-1.x-legacy}"
+    return
   fi
+
+  echo "not installed"
 }
 
 detect_target_version() {
-  package_json="$(fetch_text "$PACKAGE_URL" 2>/dev/null || true)"
+  package_json="$(fetch_text "$RAW_BASE/package.json" 2>/dev/null || true)"
   version="$(printf '%s\n' "$package_json" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
-  if [ -n "$version" ]; then
-    echo "$version"
-  else
-    echo "unknown"
-  fi
+  echo "${version:-unknown}"
 }
 
 run_config_node() {
   action="$1"
 
-  LEDGER_DEST_FILE="$DEST_FILE" \
+  LEDGER_DEST_DIR="$DEST_DIR" \
+  LEDGER_LEGACY_FILE="$LEGACY_DEST_FILE" \
   LEDGER_ACTION="$action" \
   LEDGER_DRY_RUN="$DRY_RUN" \
   node <<'NODE'
@@ -150,233 +148,274 @@ const os = require('os');
 const { pathToFileURL } = require('url');
 
 const opencodeDir = path.join(os.homedir(), '.config', 'opencode');
-const configFiles = ['config.json', 'config.jsonc', 'opencode.json', 'opencode.jsonc'];
-const destFile = process.env.LEDGER_DEST_FILE || path.join(opencodeDir, 'plugins', 'ledger.ts');
-const newItem = pathToFileURL(destFile).href;
-const obsoleteItems = new Set(['./plugins/ledger.ts', destFile]);
+const configFiles = ['opencode.jsonc', 'opencode.json', 'config.jsonc', 'config.json'];
+const destDir = process.env.LEDGER_DEST_DIR || path.join(opencodeDir, 'plugins', 'opencode-ledger');
+const legacyFile = process.env.LEDGER_LEGACY_FILE || path.join(opencodeDir, 'plugins', 'ledger.ts');
+const newItem = pathToFileURL(destDir).href;
+const obsoleteItems = new Set([
+  './plugins/ledger.ts',
+  './plugins/opencode-ledger',
+  legacyFile,
+  pathToFileURL(legacyFile).href,
+  destDir,
+  'opencode-ledger',
+]);
 const action = process.env.LEDGER_ACTION || 'install';
 const dryRun = process.env.LEDGER_DRY_RUN === '1';
 const backupStamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
 
-const commands = {
-  ledger: {
-    template: 'Use ledger tool. If command arguments ask for summary, set mode to summary; otherwise set mode to detail. Return only output.',
-    description: 'Save multi-agent token and cost ledger',
-  },
-  'ledger-json': {
-    template: 'Use ledger_json tool. Return only output.',
-    description: 'Save multi-agent token and cost ledger as JSON',
-  },
-};
-
-function quoted(value) {
-  return JSON.stringify(value);
+function isLedgerItem(item) {
+  if (item === newItem || obsoleteItems.has(item)) return true;
+  if (typeof item === 'string') {
+    return item.includes('/ledger.ts') || item.endsWith('/opencode-ledger') || item.startsWith('opencode-ledger@');
+  }
+  if (item && typeof item === 'object' && typeof item.package === 'string') {
+    return isLedgerItem(item.package);
+  }
+  return false;
 }
 
-function splitTopLevelItems(list) {
-  const items = [];
-  let current = '';
+function skipString(text, start) {
+  let i = start + 1;
+  while (i < text.length) {
+    if (text[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (text[i] === '"') return i + 1;
+    i += 1;
+  }
+  return text.length;
+}
+
+function skipComment(text, start) {
+  if (text[start] === '/' && text[start + 1] === '/') {
+    const end = text.indexOf('\n', start + 2);
+    return end === -1 ? text.length : end + 1;
+  }
+  if (text[start] === '/' && text[start + 1] === '*') {
+    const end = text.indexOf('*/', start + 2);
+    return end === -1 ? text.length : end + 2;
+  }
+  return start;
+}
+
+function skipTrivia(text, start) {
+  let i = start;
+  while (i < text.length) {
+    if (/\s/.test(text[i])) {
+      i += 1;
+      continue;
+    }
+    const next = skipComment(text, i);
+    if (next > i) {
+      i = next;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+function findClosingDelimiter(text, openIndex, openChar, closeChar) {
   let depth = 0;
-  let inString = false;
-  let escaped = false;
+  let i = openIndex;
 
-  for (const char of list) {
-    current += char;
-
-    if (escaped) {
-      escaped = false;
+  while (i < text.length) {
+    if (text[i] === '"') {
+      i = skipString(text, i);
       continue;
     }
-    if (char === '\\' && inString) {
-      escaped = true;
+    const afterComment = skipComment(text, i);
+    if (afterComment > i) {
+      i = afterComment;
       continue;
     }
-    if (char === '"') {
-      inString = !inString;
-      continue;
+    if (text[i] === openChar) depth += 1;
+    else if (text[i] === closeChar) {
+      depth -= 1;
+      if (depth === 0) return i;
     }
-    if (inString) continue;
-
-    if (char === '[' || char === '{' || char === '(') depth += 1;
-    if (char === ']' || char === '}' || char === ')') depth -= 1;
-
-    if (char === ',' && depth === 0) {
-      items.push(current.slice(0, -1));
-      current = '';
-    }
+    i += 1;
   }
 
-  if (current.trim()) items.push(current);
+  return -1;
+}
+
+function findTopLevelProperty(content, name, openChar) {
+  const rootOpen = content.indexOf('{');
+  if (rootOpen === -1) return null;
+
+  const rootClose = findClosingDelimiter(content, rootOpen, '{', '}');
+  if (rootClose === -1) return null;
+
+  let depth = 0;
+  let i = rootOpen;
+  const closeChar = openChar === '[' ? ']' : '}';
+
+  while (i < rootClose) {
+    if (textIsString(content, i)) {
+      const end = skipString(content, i);
+      const token = content.slice(i + 1, end - 1);
+      if (depth === 1 && token === name) {
+        const afterColon = skipTrivia(content, end);
+        if (content[afterColon] === ':') {
+          const openIndex = skipTrivia(content, afterColon + 1);
+          if (content[openIndex] === openChar) {
+            const closeIndex = findClosingDelimiter(content, openIndex, openChar, closeChar);
+            if (closeIndex !== -1) {
+              return { propertyIndex: i, openIndex, closeIndex };
+            }
+          }
+        }
+      }
+      i = end;
+      continue;
+    }
+
+    const afterComment = skipComment(content, i);
+    if (afterComment > i) {
+      i = afterComment;
+      continue;
+    }
+
+    if (content[i] === '{' || content[i] === '[') depth += 1;
+    else if (content[i] === '}' || content[i] === ']') depth -= 1;
+    i += 1;
+  }
+
+  return null;
+}
+
+function textIsString(content, index) {
+  return content[index] === '"';
+}
+
+function splitTopLevelItems(listBody) {
+  const items = [];
+  let i = 0;
+  let depth = 0;
+  let start = 0;
+
+  while (i < listBody.length) {
+    if (listBody[i] === '"') {
+      i = skipString(listBody, i);
+      continue;
+    }
+    const afterComment = skipComment(listBody, i);
+    if (afterComment > i) {
+      i = afterComment;
+      continue;
+    }
+    if (listBody[i] === '{' || listBody[i] === '[') depth += 1;
+    else if (listBody[i] === '}' || listBody[i] === ']') depth -= 1;
+    else if (listBody[i] === ',' && depth === 0) {
+      items.push(listBody.slice(start, i));
+      start = i + 1;
+    }
+    i += 1;
+  }
+
+  items.push(listBody.slice(start));
   return items;
 }
 
-function stringValue(raw) {
-  const match = raw.trim().match(/^"([^"\\]*(?:\\.[^"\\]*)*)"\s*(?:(?:\/\/.*)|(?:\/\*[\s\S]*?\*\/))?$/);
-  return match ? JSON.parse(match[0].match(/^"([^"\\]*(?:\\.[^"\\]*)*)"/)[0]) : null;
-}
-
-function findTopLevelProperty(content, property, openChar) {
-  const match = new RegExp('"' + property + '"\\s*:\\s*\\' + openChar).exec(content);
-  if (!match) return null;
-
-  const closeChar = openChar === '[' ? ']' : '}';
-  const openIndex = content.indexOf(openChar, match.index);
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-
-  for (let index = openIndex; index < content.length; index += 1) {
-    const char = content[index];
-
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (char === '\\' && inString) {
-      escaped = true;
-      continue;
-    }
-    if (char === '"') {
-      inString = !inString;
-      continue;
-    }
-    if (inString) continue;
-
-    if (char === openChar) depth += 1;
-    if (char === closeChar) {
-      depth -= 1;
-      if (depth === 0) {
-        return {
-          propertyIndex: match.index,
-          openIndex,
-          closeIndex: index,
-        };
-      }
-    }
+function parseEntryValue(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return trimmed;
   }
-
-  throw new Error('Could not find the end of the ' + property + ' value.');
 }
 
-function findPluginArray(content) {
-  return findTopLevelProperty(content, 'plugin', '[');
-}
-
-function findCommandObject(content) {
-  return findTopLevelProperty(content, 'command', '{');
-}
-
-function normalizePluginList(list) {
+function normalizePluginsList(listBody) {
   const kept = [];
-
-  for (const item of splitTopLevelItems(list)) {
-    const value = stringValue(item);
-    if (value && (obsoleteItems.has(value) || value === newItem)) continue;
-    kept.push(item.trim());
+  for (const raw of splitTopLevelItems(listBody)) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const parsed = parseEntryValue(trimmed);
+    if (isLedgerItem(parsed)) continue;
+    kept.push(trimmed);
   }
-
-  kept.push(quoted(newItem));
-  return '\n    ' + kept.filter(Boolean).join(',\n    ') + '\n  ';
+  kept.push(JSON.stringify(newItem));
+  return '\n    ' + kept.join(',\n    ') + '\n  ';
 }
 
-function removePluginFromList(list) {
+function removeLedgerFromList(listBody) {
   const kept = [];
-
-  for (const item of splitTopLevelItems(list)) {
-    const value = stringValue(item);
-    if (value && (obsoleteItems.has(value) || value === newItem)) continue;
-    kept.push(item.trim());
+  for (const raw of splitTopLevelItems(listBody)) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const parsed = parseEntryValue(trimmed);
+    if (isLedgerItem(parsed)) continue;
+    kept.push(trimmed);
   }
-
-  return '\n    ' + kept.filter(Boolean).join(',\n    ') + (kept.length > 0 ? '\n  ' : '\n  ');
+  return kept.length === 0 ? '' : '\n    ' + kept.join(',\n    ') + '\n  ';
 }
 
-function commandEntry(name, indent) {
-  const command = commands[name];
-  return [
-    indent + quoted(name) + ': {',
-    indent + '  "template": ' + quoted(command.template) + ',',
-    indent + '  "description": ' + quoted(command.description),
-    indent + '}',
-  ].join('\n');
-}
+function removeTopLevelProperty(content, name, openChar) {
+  const prop = findTopLevelProperty(content, name, openChar);
+  if (!prop) return content;
 
-function replaceOrAddCommand(body, name) {
-  if (new RegExp('"' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"\\s*:').test(body)) {
-    const existing = findTopLevelProperty(body, name, '{');
-    if (!existing) return body;
+  let start = prop.propertyIndex;
+  while (start > 0 && (content[start - 1] === ' ' || content[start - 1] === '\t')) start -= 1;
 
-    const lineStart = body.lastIndexOf('\n', existing.propertyIndex) + 1;
-    const indent = body.slice(lineStart, existing.propertyIndex).match(/^\s*/)?.[0] || '    ';
-    return body.slice(0, existing.propertyIndex)
-      + commandEntry(name, indent)
-      + body.slice(existing.closeIndex + 1);
-  }
-
-  return body.trim().length === 0
-    ? '\n' + commandEntry(name, '    ') + '\n  '
-    : body.replace(/\s*$/, '') + ',\n' + commandEntry(name, '    ') + '\n  ';
-}
-
-function removeCommand(body, name) {
-  const existing = findTopLevelProperty(body, name, '{');
-  if (!existing) return body;
-
-  let start = existing.propertyIndex;
-  let end = existing.closeIndex + 1;
-
-  while (start > 0 && /\s/.test(body[start - 1])) start -= 1;
-  if (body[end] === ',') {
-    end += 1;
+  let end = prop.closeIndex + 1;
+  const after = skipTrivia(content, end);
+  if (content[after] === ',') {
+    end = after + 1;
   } else {
-    while (start > 0 && /\s/.test(body[start - 1])) start -= 1;
-    if (body[start - 1] === ',') start -= 1;
+    let prev = start - 1;
+    while (prev >= 0 && /\s/.test(content[prev])) prev -= 1;
+    if (prev >= 0 && content[prev] === ',') start = prev;
   }
 
-  return body.slice(0, start) + body.slice(end);
+  return content.slice(0, start) + content.slice(end);
 }
 
-function ensureCommands(content) {
-  const commandObject = findCommandObject(content);
+function removeNestedProperty(content, parentName, childName, childOpenChar) {
+  const parent = findTopLevelProperty(content, parentName, '{');
+  if (!parent) return content;
 
-  if (commandObject) {
-    let body = content.slice(commandObject.openIndex + 1, commandObject.closeIndex);
-    body = replaceOrAddCommand(body, 'ledger');
-    body = replaceOrAddCommand(body, 'ledger-json');
+  let body = content.slice(parent.openIndex + 1, parent.closeIndex);
+  const wrapped = '{' + body + '}';
+  const prop = findTopLevelProperty(wrapped, childName, childOpenChar);
+  if (!prop) return content;
 
-    return content.slice(0, commandObject.openIndex + 1)
-      + body
-      + content.slice(commandObject.closeIndex);
+  let start = prop.propertyIndex - 1;
+  while (start > 0 && (body[start - 1] === ' ' || body[start - 1] === '\t')) start -= 1;
+
+  let end = prop.closeIndex;
+  const after = skipTrivia(body, end);
+  if (body[after] === ',') {
+    end = after + 1;
+  } else {
+    let prev = start - 1;
+    while (prev >= 0 && /\s/.test(body[prev])) prev -= 1;
+    if (prev >= 0 && body[prev] === ',') start = prev;
   }
 
-  return content.replace(
-    /^(\s*\{)/,
-    '$1\n  "command": {\n' + commandEntry('ledger', '    ') + ',\n' + commandEntry('ledger-json', '    ') + '\n  },',
-  );
+  body = body.slice(0, start) + body.slice(end);
+  return content.slice(0, parent.openIndex + 1) + body + content.slice(parent.closeIndex);
 }
 
-function removeCommands(content) {
-  const commandObject = findCommandObject(content);
-  if (!commandObject) return content;
-
-  let body = content.slice(commandObject.openIndex + 1, commandObject.closeIndex);
-  body = removeCommand(body, 'ledger');
-  body = removeCommand(body, 'ledger-json');
-
-  return content.slice(0, commandObject.openIndex + 1)
-    + body
-    + content.slice(commandObject.closeIndex);
+function insertTopLevelProperty(content, key, valueText) {
+  const rootOpen = content.indexOf('{');
+  const rootClose = findClosingDelimiter(content, rootOpen, '{', '}');
+  const inner = content.slice(rootOpen + 1, rootClose).trim();
+  const suffix = inner.length > 0 ? ',' : '';
+  return content.slice(0, rootOpen + 1) + '\n  ' + JSON.stringify(key) + ': ' + valueText + suffix + content.slice(rootOpen + 1);
 }
 
 function backupFile(filePath) {
   let backupPath = filePath + '.bak.' + backupStamp;
   let counter = 1;
-
   while (fs.existsSync(backupPath)) {
     backupPath = filePath + '.bak.' + backupStamp + '.' + counter;
     counter += 1;
   }
-
   if (!dryRun) fs.copyFileSync(filePath, backupPath);
   console.log((dryRun ? 'Would create backup: ' : 'Created backup: ') + backupPath);
 }
@@ -384,21 +423,33 @@ function backupFile(filePath) {
 function updateConfig(filePath) {
   let content = fs.readFileSync(filePath, 'utf8');
   const original = content;
-  const pluginArray = findPluginArray(content);
 
-  if (pluginArray) {
-    const list = content.slice(pluginArray.openIndex + 1, pluginArray.closeIndex);
-    const updatedList = action === 'uninstall' ? removePluginFromList(list) : normalizePluginList(list);
-    content = content.slice(0, pluginArray.openIndex + 1)
-      + updatedList
-      + content.slice(pluginArray.closeIndex);
+  // Clean up legacy v1 plugin array entries and v1 command/agent workarounds
+  const legacyPluginArray = findTopLevelProperty(content, 'plugin', '[');
+  if (legacyPluginArray) {
+    const list = content.slice(legacyPluginArray.openIndex + 1, legacyPluginArray.closeIndex);
+    const cleaned = removeLedgerFromList(list);
+    if (cleaned === '') {
+      content = removeTopLevelProperty(content, 'plugin', '[');
+    } else {
+      content = content.slice(0, legacyPluginArray.openIndex + 1) + cleaned + content.slice(legacyPluginArray.closeIndex);
+    }
+  }
+  content = removeNestedProperty(content, 'command', 'ledger', '{');
+  content = removeNestedProperty(content, 'command', 'ledger-json', '{');
+  content = removeNestedProperty(content, 'agent', 'ledger-command', '{');
+
+  // Update v2 "plugins" array
+  const pluginsArray = findTopLevelProperty(content, 'plugins', '[');
+  if (pluginsArray) {
+    const list = content.slice(pluginsArray.openIndex + 1, pluginsArray.closeIndex);
+    const updatedList = action === 'uninstall' ? removeLedgerFromList(list) : normalizePluginsList(list);
+    content = content.slice(0, pluginsArray.openIndex + 1) + updatedList + content.slice(pluginsArray.closeIndex);
   } else if (action !== 'uninstall' && /^\s*\{/.test(content)) {
-    content = content.replace(/^(\s*\{)/, '$1\n  "plugin": [\n    ' + quoted(newItem) + '\n  ],');
+    content = insertTopLevelProperty(content, 'plugins', '[\n    ' + JSON.stringify(newItem) + '\n  ]');
   } else if (action !== 'uninstall') {
     throw new Error('Config file does not look like a JSON object.');
   }
-
-  content = action === 'uninstall' ? removeCommands(content) : ensureCommands(content);
 
   if (content === original) {
     console.log('No config changes needed in ' + path.basename(filePath));
@@ -412,16 +463,14 @@ function updateConfig(filePath) {
     console.log((dryRun ? 'Would remove' : 'Removed') + ' Ledger config entries from ' + path.basename(filePath));
   } else {
     console.log((dryRun ? 'Would enable' : 'Enabled') + ' ledger plugin in ' + path.basename(filePath) + ' as ' + newItem);
-    console.log((dryRun ? 'Would enable' : 'Enabled') + ' /ledger and /ledger-json commands in ' + path.basename(filePath));
   }
 }
 
 function createConfig() {
-  const filePath = path.join(opencodeDir, 'config.json');
+  const filePath = path.join(opencodeDir, 'opencode.json');
   const content = JSON.stringify({
     $schema: 'https://opencode.ai/config.json',
-    plugin: [newItem],
-    command: commands,
+    plugins: [newItem],
   }, null, 2) + '\n';
 
   if (!dryRun) {
@@ -429,14 +478,13 @@ function createConfig() {
     fs.writeFileSync(filePath, content, 'utf8');
   }
 
-  console.log((dryRun ? 'Would create' : 'Created') + ' config.json and enabled ledger plugin as ' + newItem);
-  console.log((dryRun ? 'Would enable' : 'Enabled') + ' /ledger and /ledger-json commands in config.json');
+  console.log((dryRun ? 'Would create' : 'Created') + ' opencode.json and enabled ledger plugin as ' + newItem);
 }
 
 function verifyConfig(filePath) {
   if (!fs.existsSync(filePath)) return false;
   const content = fs.readFileSync(filePath, 'utf8');
-  return content.includes(newItem) && /"ledger"\s*:/.test(content) && /"ledger-json"\s*:/.test(content);
+  return content.includes(newItem);
 }
 
 if (!dryRun) fs.mkdirSync(opencodeDir, { recursive: true });
@@ -454,7 +502,8 @@ if (existingConfigs.length === 0) {
 } else {
   const pluginConfigs = existingConfigs.filter((filePath) => {
     try {
-      return Boolean(findPluginArray(fs.readFileSync(filePath, 'utf8')));
+      const text = fs.readFileSync(filePath, 'utf8');
+      return Boolean(findTopLevelProperty(text, 'plugins', '[') || findTopLevelProperty(text, 'plugin', '['));
     } catch {
       return false;
     }
@@ -467,7 +516,7 @@ if (existingConfigs.length === 0) {
       if (action !== 'uninstall' && !dryRun) {
         console.log(verifyConfig(filePath)
           ? 'Verified config: ' + path.basename(filePath)
-          : 'Warning: could not verify Ledger entries in ' + path.basename(filePath));
+          : 'Warning: could not verify Ledger entry in ' + path.basename(filePath));
       }
     } catch (err) {
       console.error('Failed to update ' + path.basename(filePath) + ': ' + err.message);
@@ -478,11 +527,11 @@ NODE
 }
 
 echo "============================================="
-echo "   OpenCode Ledger Plugin Installer/Upgrader v$VERSION"
+echo "   OpenCode Ledger (2.x) Installer v$VERSION"
 echo "============================================="
 echo ""
 echo "Channel: $CHANNEL ($REF)"
-echo "Plugin path: $DEST_FILE"
+echo "Plugin directory: $DEST_DIR"
 
 installed_version="$(detect_installed_version)"
 echo "Installed version: $installed_version"
@@ -505,37 +554,37 @@ if [ "$UNINSTALL" -eq 1 ]; then
   exit 0
 fi
 
-mkdir -p "$DEST_DIR"
+mkdir -p "$PLUGINS_DIR"
 
 if [ "$installed_version" = "$target_version" ] && [ "$target_version" != "unknown" ] && [ "$FORCE" -eq 0 ]; then
   echo "Ledger is already at version $target_version. Use --force to reinstall."
 else
   if [ "$DRY_RUN" -eq 1 ]; then
-    echo "Would download $RAW_URL"
-    if [ -f "$DEST_FILE" ]; then
-      echo "Would back up existing plugin to $DEST_FILE.bak.$timestamp"
+    for file in "${FILES[@]}"; do
+      echo "Would download $RAW_BASE/$file"
+    done
+    if [ -d "$DEST_DIR" ]; then
+      echo "Would back up existing plugin directory to $DEST_DIR.bak.$timestamp"
     fi
-    echo "Would write plugin to $DEST_FILE"
+    echo "Would install plugin files into $DEST_DIR"
   else
-    echo "Downloading or updating ledger plugin at $DEST_FILE..."
-    tmp_file="$(mktemp "$DEST_DIR/ledger.ts.tmp.XXXXXX")"
-    trap 'rm -f "$tmp_file"' EXIT
+    echo "Downloading ledger plugin files into $DEST_DIR..."
+    tmp_dir="$(mktemp -d "$PLUGINS_DIR/opencode-ledger.tmp.XXXXXX")"
+    trap 'rm -rf "$tmp_dir"' EXIT
 
-    fetch_to_file "$RAW_URL" "$tmp_file"
+    for file in "${FILES[@]}"; do
+      fetch_to_file "$RAW_BASE/$file" "$tmp_dir/$file"
+    done
 
-    if [ -f "$DEST_FILE" ]; then
-      plugin_backup="$DEST_FILE.bak.$timestamp"
-      cp "$DEST_FILE" "$plugin_backup"
-      echo "Backed up existing plugin: $plugin_backup"
+    if [ -d "$DEST_DIR" ]; then
+      plugin_backup="$DEST_DIR.bak.$timestamp"
+      mv "$DEST_DIR" "$plugin_backup"
+      echo "Backed up existing plugin directory: $plugin_backup"
     fi
 
-    mv "$tmp_file" "$DEST_FILE"
+    mv "$tmp_dir" "$DEST_DIR"
     trap - EXIT
     echo "Downloaded/updated ledger plugin successfully."
-
-    if [ -f "$DEST_FILE" ]; then
-      echo "Verified plugin file: $DEST_FILE"
-    fi
   fi
 fi
 
@@ -569,6 +618,6 @@ if [[ "$confirm" =~ ^[Yy]$ ]]; then
 else
   echo ""
   echo "Skipped auto-configuration."
-  echo "To enable the plugin manually, add the installed plugin file URL to the plugin array and add commands for ledger and ledger-json."
+  echo "To enable the plugin manually, add $DEST_DIR to the \"plugins\" array in opencode.json."
   echo "Restart OpenCode once configured."
 fi

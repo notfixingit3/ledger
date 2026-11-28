@@ -1,7 +1,7 @@
 # Ledger Plugin - Technical Specification
 
 ## Overview
-**Agent Ledger** is an OpenCode plugin that provides detailed, multi-agent token and cost tracking. It was built for durable OpenCode sessions that may spawn child/background agent sessions, where `/ledger` should report the active session tree by agent, provider, and model.
+**Agent Ledger** is an OpenCode 2.x plugin (`@opencode/plugin`) that provides detailed, multi-agent token and cost tracking. Starting in `v0.1.0`, it targets OpenCode 2.x exclusively and no longer supports OpenCode 1.x. It is built for durable OpenCode sessions that may spawn child/background agent sessions, where `/ledger` reports the active session tree by agent, provider, and model.
 
 ## Core Features
 - Tracks usage **by individual agent + provider + model**
@@ -12,33 +12,34 @@
 - Compact toast summary on session idle
 - Summary/detail Markdown exports via `/ledger`
 - Machine-readable JSON exports via `ledger_json`
-- Command output includes totals by agent and totals by agent/model
+- Command output includes a nested agent summary with each agent's provider/model breakdown
 - Total-token displays include exact and compact values, such as `200,000 (200k)`
 - Clean grouping by agent in output
 
 ## Architecture
 
 ### Data Structure
-- Uses OpenCode's own persisted session messages as the source of truth
-- Resolves the active session tree from `client.session.children(...)`, with in-memory parent links as a fallback while OpenCode is running
-- Builds user-message contexts by message ID so assistant responses can inherit the originating agent/provider/model
-- Prefers `step-finish` part usage over assistant message usage when parts are present
+- Uses OpenCode 2.x's persisted session APIs as the source of truth (`ctx.session.get`, `ctx.session.list`, `ctx.session.context` on the server; `context.data.session` in the TUI)
+- Resolves the root session by walking `parentID` upward via `ctx.session.get`, then traverses descendants via paginated `ctx.session.list({ parentID })`
+- Reads native `SessionMessageAssistant` (`type: "assistant"`, `agent`, `model: { providerID, id }`, `tokens`, `cost`) and supports legacy `{ info, parts }` shapes as a fallback
 - `UsageEntry` totals are derived at report time instead of stored as the source of truth
-- Builds a `LedgerReport` object and formats Markdown/JSON exports from the same report data
+- Builds a `LedgerReport` object and formats Markdown/JSON exports from the same report data via shared helpers in `core.ts`
 - Writes timestamped report files to the active project directory, defaulting to `ledger-reports/ledger-<timestamp>.<ext>`
 
-### Lifecycle Hooks Used
-- `session.created` → Remember parent relationship fallback
-- `session.updated` → Track parent relationship updates
-- `session.idle` → Show compact toast summary
+### Entrypoints & Hooks
+- **Server (`index.ts`, `@opencode/plugin`)**:
+  - `ctx.tool.transform` → Registers `ledger` and `ledger_json` tools
+  - `ctx.command.transform` → Registers `/ledger` and `/ledger-json` native non-LLM commands (posting results via `ctx.session.synthetic({ resume: false })`)
+- **TUI (`tui.ts`, `@opencode/plugin/tui`)**:
+  - `context.data.on("session.idle", ...)` → Shows compact toast summary via `context.ui.toast.show` when a root session becomes idle
 
-### Custom Tool
-- `ledger` → Slash command `/ledger` that saves `summary` or `detail` Markdown reports and returns compact totals/path output
-- `ledger_json` → Tool that saves the machine-readable JSON report and returns compact totals/path output
-- The tool itself is deterministic and does not call an LLM, but OpenCode command templates may route `/ledger` through the assistant before tool execution.
+### Custom Tools & Commands
+- `ledger` / `/ledger` → Saves `summary` or `detail` Markdown reports and returns compact totals/path output
+- `ledger_json` / `/ledger-json` → Saves machine-readable JSON reports and returns compact totals/path output
+- Both `/ledger` and `/ledger-json` are deterministic server commands that do not invoke an LLM.
 
 ### Pricing
-- Configurable pricing map via plugin options, with built-in defaults inside `index.ts`
+- Configurable pricing map via plugin options in `opencode.json` / `opencode.jsonc`, with built-in defaults inside `core.ts`
 - Falls back to sensible defaults
 - Easy to extend for new providers/models
 
@@ -52,11 +53,7 @@ The plugin attempts to extract data from common locations in the `message` objec
 
 Same flexible approach is used for provider and model.
 
-## Limitations (Current)
-- TUI header integration (showing live summary below context counter) is not possible with current OpenCode plugin API
-- The sample `/ledger` slash command is command-template based, so argument handling and fully native non-LLM command execution depend on OpenCode command routing.
-
 ## Future Improvements (Roadmap)
 - JSON export at session end
 - Per-agent subtotals in compact toast
-- Better TUI status integration when OpenCode adds status bar hooks
+- Live TUI header/panel slot integration using `@opencode/plugin/tui`

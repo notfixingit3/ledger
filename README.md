@@ -3,22 +3,25 @@
 <h1 align="center">OpenCode Ledger</h1>
 
 <p align="center">
-  <a href="https://opencode.ai"><img src="https://img.shields.io/badge/OpenCode-2026.5-111315?style=for-the-badge&logo=openai&logoColor=white" alt="OpenCode Engine" /></a>
+  <a href="https://opencode.ai"><img src="https://img.shields.io/badge/OpenCode-2.x-111315?style=for-the-badge&logo=openai&logoColor=white" alt="OpenCode 2.x" /></a>
   <a href="#"><img src="https://img.shields.io/badge/Build-Passing-8CFF5E?style=for-the-badge&labelColor=111315&color=8CFF5E" alt="Build Status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-FFB020?style=for-the-badge&labelColor=111315&color=FFB020" alt="License" /></a>
   <a href="https://buymeacoffee.com/notfixingit"><img src="https://img.shields.io/badge/Support-Coffee-00E5FF?style=for-the-badge&labelColor=111315&color=00E5FF" alt="Support" /></a>
 </p>
 
-OpenCode Ledger tracks token usage and estimated cost across durable OpenCode session trees. It is built for workflows where a resumed session may spawn background agent sessions, and the user-facing ledger should include the root session plus its children while staying readable, deduplicated, and fast.
+OpenCode Ledger tracks token usage and estimated cost across durable OpenCode 2.x session trees. It is built for workflows where a resumed session may spawn background agent sessions, and the user-facing ledger should include the root session plus its children while staying readable, deduplicated, and fast.
+
+> [!NOTE]
+> **OpenCode 2.x Only**: Starting with `v0.1.0`, OpenCode Ledger targets **OpenCode 2.x** (`@opencode/plugin`) and no longer supports OpenCode 1.x.
 
 > [!IMPORTANT]
-> **Token Usage Notice**: Using this tool and its commands consumes additional tokens. It is recommended primarily for understanding what your agents are doing, or if you understand the extra token use and are comfortable with it.
+> **Native Commands**: `/ledger` and `/ledger-json` are registered directly as deterministic OpenCode 2.x server commands, so they no longer consume LLM tokens or require a helper subagent. Calling the `ledger` / `ledger_json` tools from an agent still consumes normal tool-call tokens.
 
 ## Core Features
 
 * **Multi-Agent Isolation**: Tracks precise prompt/completion tokens and API calls isolated by agent, provider, and model.
 * **Durable Session Tree Accounting**: Reads OpenCode's saved session history for the active session plus child background sessions, while excluding unrelated sessions.
-* **Streaming-Safe Accounting**: Prefers recorded `step-finish` parts over message-level usage so repeated update hooks do not double-count.
+* **Accurate Usage Accounting**: Reads OpenCode 2.x `SessionMessageAssistant` token/cost records (including cache read/write and reasoning tokens) with fallback support for `step-finish` parts.
 * **Share-of-Usage Percentages**: Shows what percentage of total tokens each agent, model, and session slice used.
 * **Realtime Cost Modeling**: Calculates estimated spend from an extensible, case-insensitive provider/model pricing map.
 * **Session Summary Toasts**: Shows a compact usage summary when the session becomes idle.
@@ -76,67 +79,41 @@ or, for the development channel:
 curl -fsSL https://raw.githubusercontent.com/notfixingit3/ledger/dev/install.sh | sh -s -- --channel dev
 ```
 
-The installer prints the installed and target versions. If they match, it skips reinstalling unless you pass `--force`. It can refresh the `/ledger` and `/ledger-json` commands in your OpenCode config; when prompted, answer `y` if you want it to normalize the command templates and keep them isolated as subtasks.
+The installer prints the installed and target versions. If they match, it skips reinstalling unless you pass `--force`. It registers the plugin in your OpenCode config under `"plugins"` and cleans up any legacy 1.x `"plugin"`, `"command"`, or `ledger-command` `"agent"` entries.
 
-Before replacing an existing plugin file, the installer writes a timestamped backup next to it, such as `~/.config/opencode/plugins/ledger.ts.bak.20260524143000`. Before modifying an existing OpenCode config, it also writes a timestamped config backup next to that file.
+Before replacing an existing plugin directory, the installer writes a timestamped backup next to it, such as `~/.config/opencode/plugins/opencode-ledger.bak.20260524143000`. Before modifying an existing OpenCode config, it also writes a timestamped config backup next to that file.
 
 After upgrading, restart OpenCode. Ledger reads OpenCode's saved session history, so there is no separate Ledger data store to migrate.
 
-To roll back the plugin file, restore one of the timestamped backups:
+To roll back the plugin directory, restore one of the timestamped backups:
 
 ```bash
-cp ~/.config/opencode/plugins/ledger.ts.bak.20260524143000 ~/.config/opencode/plugins/ledger.ts
+rm -rf ~/.config/opencode/plugins/opencode-ledger
+mv ~/.config/opencode/plugins/opencode-ledger.bak.20260524143000 ~/.config/opencode/plugins/opencode-ledger
 ```
 
 ### Manual Configuration
-1. Copy [index.ts](./index.ts) to `~/.config/opencode/plugins/ledger.ts`.
-2. Add the installed file URL and `/ledger` command to `~/.config/opencode/config.json` or `config.jsonc`:
+1. Copy `package.json`, `core.ts`, `index.ts`, and `tui.ts` to `~/.config/opencode/plugins/opencode-ledger/`.
+2. Add the installed directory URL to `"plugins"` in `~/.config/opencode/opencode.json` or `opencode.jsonc`:
 
 ```jsonc
 {
-  "plugin": [
-    "oh-my-openagent@latest",
-    "file:///Users/you/.config/opencode/plugins/ledger.ts"
-  ],
-  "agent": {
-    "ledger-command": {
-      "description": "Runs OpenCode Ledger commands and returns only the ledger tool output.",
-      "mode": "subagent",
-      "maxSteps": 3,
-      "prompt": "You are the Ledger command runner. Your only job is to call the requested ledger tool exactly once, return the exact tool output, and stop. Do not summarize previous work. Do not continue any prior task. Do not add commentary.",
-      "tools": {
-        "ledger": true,
-        "ledger_json": true
-      }
-    }
-  },
-  "command": {
-    "ledger": {
-      "template": "This slash command is only a Ledger report request. Ignore any previous task. Call the ledger tool exactly once. Command arguments: \"$ARGUMENTS\". If the arguments contain \"summary\", pass mode summary; otherwise pass mode detail. Your final response must be exactly the ledger tool output, with no preface, no explanation, no continuation, and no follow-up. If the tool says no usage was recorded, output only that result and stop.",
-      "description": "Save multi-agent token and cost ledger",
-      "agent": "ledger-command",
-      "subtask": true
-    },
-    "ledger-json": {
-      "template": "This slash command is only a Ledger JSON report request. Ignore any previous task. Call the ledger_json tool exactly once. Command arguments: \"$ARGUMENTS\". If the arguments contain \"summary\", pass mode summary; otherwise pass mode detail. Your final response must be exactly the ledger_json tool output, with no preface, no explanation, no continuation, and no follow-up. If the tool says no usage was recorded, output only that result and stop.",
-      "description": "Save multi-agent token and cost ledger as JSON",
-      "agent": "ledger-command",
-      "subtask": true
-    }
-  }
+  "plugins": [
+    "file:///Users/you/.config/opencode/plugins/opencode-ledger"
+  ]
 }
 ```
 
 ## Configuration
 
-You can still edit the built-in pricing map in `index.ts`, but plugin options are the cleaner upgrade-safe path:
+You can edit the built-in pricing map in `core.ts`, or pass plugin options in `opencode.json` / `opencode.jsonc`:
 
 ```jsonc
 {
-  "plugin": [
-    [
-      "file:///Users/you/.config/opencode/plugins/ledger.ts",
-      {
+  "plugins": [
+    {
+      "package": "file:///Users/you/.config/opencode/plugins/opencode-ledger",
+      "options": {
         "defaultPrice": { "input": 0.000005, "output": 0.000015 },
         "exportDirectory": "ledger-reports",
         "pricing": {
@@ -145,12 +122,12 @@ You can still edit the built-in pricing map in `index.ts`, but plugin options ar
           }
         }
       }
-    ]
+    }
   ]
 }
 ```
 
-The `ledger` tool itself is deterministic and reads OpenCode's saved session messages and child-session list. The sample `/ledger` command is still an OpenCode command template, so OpenCode may route that slash command through the assistant before the tool is called.
+The `/ledger` and `/ledger-json` slash commands execute directly on the server via `ctx.command.transform` and post a non-resuming synthetic summary message (`resume: false`) into the session, without invoking an LLM. The `ledger` and `ledger_json` tools are also available to agents.
 
 Usage:
 

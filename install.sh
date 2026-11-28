@@ -134,14 +134,35 @@ detect_target_version() {
   echo "${version:-unknown}"
 }
 
+find_js_runtime() {
+  for candidate in \
+    "$(command -v node 2>/dev/null || true)" \
+    "$(command -v bun 2>/dev/null || true)" \
+    "/opt/homebrew/bin/node" \
+    "/usr/local/bin/node" \
+    "$HOME/.bun/bin/bun"
+  do
+    if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
 run_config_node() {
   action="$1"
+  js_runtime="$(find_js_runtime || true)"
+  if [ -z "$js_runtime" ]; then
+    echo "Error: neither node nor bun was found to update OpenCode config." >&2
+    exit 1
+  fi
 
   LEDGER_DEST_DIR="$DEST_DIR" \
   LEDGER_LEGACY_FILE="$LEGACY_DEST_FILE" \
   LEDGER_ACTION="$action" \
   LEDGER_DRY_RUN="$DRY_RUN" \
-  node <<'NODE'
+  "$js_runtime" - <<'NODE'
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -402,7 +423,8 @@ function removeNestedProperty(content, parentName, childName, childOpenChar) {
 }
 
 function insertTopLevelProperty(content, key, valueText) {
-  const rootOpen = content.indexOf('{');
+  const rootOpen = skipTrivia(content, 0);
+  if (content[rootOpen] !== '{') return content;
   const rootClose = findClosingDelimiter(content, rootOpen, '{', '}');
   const inner = content.slice(rootOpen + 1, rootClose).trim();
   const suffix = inner.length > 0 ? ',' : '';
@@ -445,7 +467,7 @@ function updateConfig(filePath) {
     const list = content.slice(pluginsArray.openIndex + 1, pluginsArray.closeIndex);
     const updatedList = action === 'uninstall' ? removeLedgerFromList(list) : normalizePluginsList(list);
     content = content.slice(0, pluginsArray.openIndex + 1) + updatedList + content.slice(pluginsArray.closeIndex);
-  } else if (action !== 'uninstall' && /^\s*\{/.test(content)) {
+  } else if (action !== 'uninstall' && content[skipTrivia(content, 0)] === '{') {
     content = insertTopLevelProperty(content, 'plugins', '[\n    ' + JSON.stringify(newItem) + '\n  ]');
   } else if (action !== 'uninstall') {
     throw new Error('Config file does not look like a JSON object.');
@@ -554,7 +576,9 @@ if [ "$UNINSTALL" -eq 1 ]; then
   exit 0
 fi
 
-mkdir -p "$PLUGINS_DIR"
+if [ "$DRY_RUN" -eq 0 ]; then
+  mkdir -p "$PLUGINS_DIR"
+fi
 
 if [ "$installed_version" = "$target_version" ] && [ "$target_version" != "unknown" ] && [ "$FORCE" -eq 0 ]; then
   echo "Ledger is already at version $target_version. Use --force to reinstall."

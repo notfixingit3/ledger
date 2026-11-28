@@ -1,70 +1,144 @@
-# 📊 OpenCode Ledger
+<p align="center"><img src="./assets/logo.png" width="240" alt="OpenCode Ledger" /></p>
 
-[![OpenCode Engine](https://img.shields.io/badge/OpenCode-2026.5-6366f1?style=for-the-badge&logo=openai&logoColor=white)](https://opencode.ai)
-[![Build Status](https://img.shields.io/badge/Build-Passing-10b981?style=for-the-badge)](#)
-[![License](https://img.shields.io/badge/License-MIT-f59e0b?style=for-the-badge)](LICENSE)
-[![Buy Me A Coffee](https://img.shields.io/badge/Buy_Me_A_Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/notfixingit)
+<h1 align="center">OpenCode Ledger</h1>
 
-An ultra-precise, real-time multi-agent token and cost ledger built for **OpenCode 2026**. Designed specifically for parallel agent workflows (e.g. `oh-my-openagent`) where specialized subagents execute model calls dynamically across multiple API providers.
+<p align="center">
+  <a href="https://opencode.ai"><img src="https://img.shields.io/badge/OpenCode-2.x-111315?style=for-the-badge&logo=openai&logoColor=white" alt="OpenCode 2.x" /></a>
+  <a href="#"><img src="https://img.shields.io/badge/Build-Passing-8CFF5E?style=for-the-badge&labelColor=111315&color=8CFF5E" alt="Build Status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-FFB020?style=for-the-badge&labelColor=111315&color=FFB020" alt="License" /></a>
+  <a href="https://buymeacoffee.com/notfixingit"><img src="https://img.shields.io/badge/Support-Coffee-00E5FF?style=for-the-badge&labelColor=111315&color=00E5FF" alt="Support" /></a>
+</p>
 
----
+OpenCode Ledger tracks token usage and estimated cost across durable OpenCode 2.x session trees. It is built for workflows where a resumed session may spawn background agent sessions, and the user-facing ledger should include the root session plus its children while staying readable, deduplicated, and fast.
 
-## ⚡ Core Features
+> [!NOTE]
+> **OpenCode 2.x Only**: Starting with `v0.1.0`, OpenCode Ledger targets **OpenCode 2.x** (`@opencode/plugin`) and no longer supports OpenCode 1.x.
+
+> [!IMPORTANT]
+> **Native Commands**: `/ledger` and `/ledger-json` are registered directly as deterministic OpenCode 2.x server commands, so they no longer consume LLM tokens or require a helper subagent. Calling the `ledger` / `ledger_json` tools from an agent still consumes normal tool-call tokens.
+
+## Core Features
 
 * **Multi-Agent Isolation**: Tracks precise prompt/completion tokens and API calls isolated by agent, provider, and model.
-* **Streaming De-duplication**: Features active token delta tracking to prevent the double/triple-counting common in streaming update hooks.
-* **Real-time Valuation**: Dynamically calculates and formats dollar-costs based on an extensible, case-insensitive provider-to-model pricing map.
-* **Zero-config Toast Summaries**: Displays a sleek, transient status toast upon session idle.
-* **Inline Slash Command**: Return complete, beautifully formatted tables directly inside your chat panel using `/ledger`.
+* **Durable Session Tree Accounting**: Reads OpenCode's saved session history for the active session plus child background sessions, while excluding unrelated sessions.
+* **Accurate Usage Accounting**: Reads OpenCode 2.x `SessionMessageAssistant` token/cost records (including cache read/write and reasoning tokens) with fallback support for `step-finish` parts.
+* **Share-of-Usage Percentages**: Shows what percentage of total tokens each agent, model, and session slice used.
+* **Realtime Cost Modeling**: Calculates estimated spend from an extensible, case-insensitive provider/model pricing map.
+* **Session Summary Toasts**: Shows a compact usage summary when the session becomes idle.
+* **Saved Ledger Commands**: Saves summary/detail Markdown or JSON reports through `/ledger` and `/ledger-json`, then returns a compact path and totals.
 
----
-
-## 📦 Installation & Automated Setup
+## Installation
 
 To copy the plugin and safely register it in your `opencode.json` / `opencode.jsonc` configs without breaking existing plugins:
 
-### Automated Local Installer (Recommended)
-Run the script to copy the plugin to your global settings folder and automatically register `./plugins/ledger.ts` under your `"plugin"` configuration array:
+### Automated Setup
+You can install and configure the plugin directly from the terminal without manual cloning.
 
+#### Stable Release
 ```bash
-sh install.sh
+curl -fsSL https://raw.githubusercontent.com/notfixingit3/ledger/main/install.sh | sh
+```
+
+#### Development Release
+```bash
+curl -fsSL https://raw.githubusercontent.com/notfixingit3/ledger/dev/install.sh | sh -s -- --channel dev
+```
+
+#### Pinned Release
+```bash
+curl -fsSL https://raw.githubusercontent.com/notfixingit3/ledger/vX.Y.Z/install.sh | sh -s -- --channel vX.Y.Z
 ```
 
 > [!TIP]
-> The automated installer safely handles JSON and JSONC files (retaining formatting and comments) and will gracefully add the plugin without overriding existing active plugins.
+> The automated installer handles JSON and JSONC configs, creates timestamped backups before editing, and adds the plugin without overriding existing active plugins.
+
+Installer options:
+
+```bash
+sh install.sh --yes
+sh install.sh --no-config
+sh install.sh --channel dev
+sh install.sh --channel vX.Y.Z
+sh install.sh --dry-run
+sh install.sh --force
+sh install.sh --uninstall
+```
+
+`--yes` skips the config prompt, `--no-config` only updates the plugin file, `--dry-run` previews writes, `--force` reinstalls the same version, and `--uninstall` removes Ledger config entries while leaving plugin files and backups in place.
+
+### Upgrading
+Existing installs can upgrade by rerunning the installer for the channel they want:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/notfixingit3/ledger/main/install.sh | sh
+```
+
+or, for the development channel:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/notfixingit3/ledger/dev/install.sh | sh -s -- --channel dev
+```
+
+The installer prints the installed and target versions. If they match, it skips reinstalling unless you pass `--force`. It registers the plugin in your OpenCode config under `"plugins"` and cleans up any legacy 1.x `"plugin"`, `"command"`, or `ledger-command` `"agent"` entries.
+
+Before replacing an existing plugin directory, the installer writes a timestamped backup next to it, such as `~/.config/opencode/plugins/opencode-ledger.bak.20260524143000`. Before modifying an existing OpenCode config, it also writes a timestamped config backup next to that file.
+
+After upgrading, restart OpenCode. Ledger reads OpenCode's saved session history, so there is no separate Ledger data store to migrate.
+
+To roll back the plugin directory, restore one of the timestamped backups:
+
+```bash
+rm -rf ~/.config/opencode/plugins/opencode-ledger
+mv ~/.config/opencode/plugins/opencode-ledger.bak.20260524143000 ~/.config/opencode/plugins/opencode-ledger
+```
 
 ### Manual Configuration
-1. Copy [index.ts](file:///Users/house/Documents/gitlab/ledger/index.ts) to `~/.config/opencode/plugins/ledger.ts` (global) or `.opencode/plugins/ledger.ts` (project-local).
-2. Add `"./plugins/ledger.ts"` to your `"plugin"` array inside `opencode.json` or `opencode.jsonc`:
+1. Copy `package.json`, `core.ts`, `index.ts`, and `tui.ts` to `~/.config/opencode/plugins/opencode-ledger/`.
+2. Add the installed directory URL to `"plugins"` in `~/.config/opencode/opencode.json` or `opencode.jsonc`:
 
 ```jsonc
 {
-  "plugin": [
-    "oh-my-openagent@latest",
-    "./plugins/ledger.ts" // Added locally
+  "plugins": [
+    "file:///Users/you/.config/opencode/plugins/opencode-ledger"
   ]
 }
 ```
 
----
+## Configuration
 
-## 🛠️ Configuration & Pricing Customization
+You can edit the built-in pricing map in `core.ts`, or pass plugin options in `opencode.json` / `opencode.jsonc`:
 
-The core pricing map in `index.ts` is fully extensible. You can define custom models and prices (quoted as per-token costs) directly:
-
-```typescript
-const pricing = {
-  anthropic: {
-    "claude-4-opus": { input: 0.000015, output: 0.000075 },
-    "claude-4-sonnet": { input: 0.000003, output: 0.000015 },
-  },
-  openai: {
-    "gpt-4.5": { input: 0.0000025, output: 0.000010 },
-  }
-};
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "file:///Users/you/.config/opencode/plugins/opencode-ledger",
+      "options": {
+        "defaultPrice": { "input": 0.000005, "output": 0.000015 },
+        "exportDirectory": "ledger-reports",
+        "pricing": {
+          "anthropic": {
+            "claude-4-sonnet": { "input": 0.000003, "output": 0.000015 }
+          }
+        }
+      }
+    }
+  ]
+}
 ```
 
----
+The `/ledger` and `/ledger-json` slash commands execute directly on the server via `ctx.command.transform` and post a non-resuming synthetic summary message (`resume: false`) into the session, without invoking an LLM. The `ledger` and `ledger_json` tools are also available to agents.
+
+Usage:
+
+```text
+/ledger
+/ledger summary
+/ledger detail
+/ledger-json
+```
+
+`/ledger` saves a Markdown file and `/ledger-json` saves the raw computed report object as JSON. Files are written to `ledger-reports/` in the active project directory by default with names like `ledger-20260525-143000-000.md`; set `exportDirectory` in plugin options to choose another folder. The command response includes the saved path, top-level totals, and a nested agent summary with each agent's provider/model breakdown. Total-token fields show both exact and compact values, such as `200,000 (200k)`.
 
 > [!NOTE]
-> For integration guidelines for specialized subagents, see [AGENTS.md](file:///Users/house/Documents/gitlab/ledger/AGENTS.md).
+> For integration guidelines for specialized subagents, see [AGENTS.md](./AGENTS.md).

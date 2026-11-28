@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">OpenCode Ledger mark</title>
+  <desc id="desc">A modern ledger icon with connected AI agent nodes and token entries.</desc>
+  <defs>
+    <linearGradient id="tile" x1="76" y1="54" x2="438" y2="456" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#15171C"/>
+      <stop offset="0.52" stop-color="#101B1A"/>
+      <stop offset="1" stop-color="#211A10"/>
+    </linearGradient>
+    <linearGradient id="page" x1="144" y1="114" x2="366" y2="396" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="1" stop-color="#DDE7E4" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="142" y1="134" x2="362" y2="364" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#00E5FF"/>
+      <stop offset="0.54" stop-color="#8CFF5E"/>
+      <stop offset="1" stop-color="#FFB020"/>
+    </linearGradient>
+    <filter id="softShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="24" stdDeviation="24" flood-color="#000000" flood-opacity="0.28"/>
+    </filter>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect x="34" y="34" width="444" height="444" rx="92" fill="url(#tile)" filter="url(#softShadow)"/>
+  <path d="M116 168C116 138.2 140.2 114 170 114H348C374.5 114 396 135.5 396 162V344C396 373.8 371.8 398 342 398H164C137.5 398 116 376.5 116 350V168Z" fill="url(#page)" opacity="0.16"/>
+  <path d="M166 112H338C365.6 112 388 134.4 388 162V346C388 373.6 365.6 396 338 396H166C143.9 396 126 378.1 126 356V152C126 129.9 143.9 112 166 112Z" fill="none" stroke="#E9F7F2" stroke-opacity="0.42" stroke-width="8"/>
+  <path d="M174 112V396" stroke="#E9F7F2" stroke-opacity="0.26" stroke-width="8" stroke-linecap="round"/>
+
+  <g opacity="0.88" stroke="#E9F7F2" stroke-width="8" stroke-linecap="round">
+    <path d="M214 182H314"/>
+    <path d="M214 226H342"/>
+    <path d="M214 270H298"/>
+    <path d="M214 314H334"/>
+  </g>
+
+  <g fill="none" stroke="url(#accent)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)">
+    <path d="M204 330L250 250L302 286L352 188"/>
+  </g>
+
+  <g>
+    <circle cx="204" cy="330" r="22" fill="#111315" stroke="#00E5FF" stroke-width="10"/>
+    <circle cx="250" cy="250" r="22" fill="#111315" stroke="#8CFF5E" stroke-width="10"/>
+    <circle cx="302" cy="286" r="22" fill="#111315" stroke="#FFB020" stroke-width="10"/>
+    <circle cx="352" cy="188" r="22" fill="#111315" stroke="#00E5FF" stroke-width="10"/>
+  </g>
+
+  <g fill="#FFFFFF" fill-opacity="0.9">
+    <circle cx="204" cy="330" r="6"/>
+    <circle cx="250" cy="250" r="6"/>
+    <circle cx="302" cy="286" r="6"/>
+    <circle cx="352" cy="188" r="6"/>
+  </g>
+</svg>

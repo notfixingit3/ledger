@@ -1,0 +1,21 @@
+{
+  "name": "opencode-ledger",
+  "version": "0.1.0",
+  "description": "Multi-agent usage tracker for OpenCode 2.x (by agent + provider + model)",
+  "main": "index.ts",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./tui": "./tui.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^25.9.1"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.4.2"
+  }
+}

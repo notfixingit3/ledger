@@ -13,7 +13,7 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "@types/node": "^25.9.1"
+    "@types/node": "^26.6.11"
   },
   "dependencies": {
     "@opencode/plugin": "^2.4.2"

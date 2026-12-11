@@ -16,6 +16,6 @@
     "@types/node": "^25.9.1"
   },
   "dependencies": {
-    "@opencode/plugin": "^2.4.2"
+    "@opencode/plugin": "^2.4.6"
   }
 }

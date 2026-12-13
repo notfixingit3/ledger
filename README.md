@@ -142,3 +142,15 @@ Usage:
 
 > [!NOTE]
 > For integration guidelines for specialized subagents, see [AGENTS.md](./AGENTS.md).
+
+## Development
+Use Bun 1.4.5 or newer (older Bun releases cannot read `bun.lock`):
+
+```bash
+bun install --frozen-lockfile
+bun test
+bun audit
+bash -n install.sh
+```
+
+`package.json` pins patched versions of some transitive dependencies of `@opencode/plugin` through `overrides` (see `TODO.md`). See `CHANGELOG.md` for release notes.

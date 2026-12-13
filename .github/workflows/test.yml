@@ -6,12 +6,18 @@ on:
   push:
     branches: [main, dev]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      # Pinned to a Bun release that can read bun.lock (lockfileVersion 2).
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun test
       - run: bash -n install.sh

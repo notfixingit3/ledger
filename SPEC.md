@@ -57,3 +57,8 @@ Same flexible approach is used for provider and model.
 - JSON export at session end
 - Per-agent subtotals in compact toast
 - Live TUI header/panel slot integration using `@opencode/plugin/tui`
+
+## Tooling & Dependencies
+- Version `0.1.1`; `LEDGER_VERSION` in `core.ts`, `package.json` and `install.sh` must match.
+- Requires Bun 1.4.5+ (lockfileVersion 2). CI pins `oven-sh/setup-bun` to 1.4.5 and runs install (frozen), `bun test` and `bash -n install.sh`.
+- `package.json` `overrides` pin `cross-spawn`, `tar`, `glob` and `minimatch` to patched releases (`bun audit` clean). Held items are tracked in `TODO.md`.

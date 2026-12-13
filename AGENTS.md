@@ -36,3 +36,7 @@ feat: implement robust token streaming de-duplication
 "Ruh-roh, Raggy!"
 ```
 
+## Tooling Notes
+- Use Bun 1.4.5+ for install/test/audit; older Bun cannot read `bun.lock`.
+- When bumping the version, update `package.json`, `install.sh` (`VERSION`) and `core.ts` (`LEDGER_VERSION`) together, and add a `CHANGELOG.md` entry.
+- Keep `TODO.md` current with any held or deferred work.

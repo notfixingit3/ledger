@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-VERSION="0.1.0"
+VERSION="0.1.1"
 PLUGINS_DIR="$HOME/.config/opencode/plugins"
 DEST_DIR="$PLUGINS_DIR/opencode-ledger"
 LEGACY_DEST_FILE="$PLUGINS_DIR/ledger.ts"

@@ -16,7 +16,7 @@
     "@types/node": "^26.6.12"
   },
   "dependencies": {
-    "@opencode/plugin": "^2.4.6"
+    "@opencode/plugin": "^2.5.1"
   },
   "overrides": {
     "cross-spawn": "7.1.2",
